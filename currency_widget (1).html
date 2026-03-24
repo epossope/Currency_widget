@@ -1,0 +1,1761 @@
+﻿<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Лаконичный виджет валют</title>
+  <style>
+    :root {
+      --bg: #060a12;
+      --card: linear-gradient(135deg, #0f1322 0%, #191930 44%, #241d3b 100%);
+      --card-border: rgba(255,255,255,.08);
+      --text: #f3f4fb;
+      --muted: rgba(243, 244, 251, .7);
+      --line: rgba(255,255,255,.08);
+      --chip: rgba(255,255,255,.07);
+      --chip-active-text: #ffffff;
+      --green: #45e88e;
+      --red: #ff5f72;
+      --shadow: 0 18px 46px rgba(0, 0, 0, 0.34);
+      --widget-opacity: 1;
+      --widget-brightness: 1;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: transparent;
+      font-family: Inter, Arial, sans-serif;
+      color: var(--text);
+      padding: 4px;
+      overflow: hidden;
+    }
+
+    body.resizing,
+    body.resizing * {
+      user-select: none;
+    }
+
+    .wrap {
+      width: calc(100vw - 8px);
+      max-width: 980px;
+      position: relative;
+      padding-top: 18px;
+      margin: 0 auto;
+    }
+
+    .window-drag-zone {
+      position: absolute;
+      top: 0;
+      left: 8px;
+      right: 110px;
+      height: 16px;
+      border-radius: 999px;
+      -webkit-app-region: drag;
+      z-index: 80;
+    }
+
+    .resize-handle {
+      position: absolute;
+      z-index: 95;
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 4px;
+      background: rgba(255,255,255,.08);
+      opacity: 0;
+      transition: opacity .14s ease;
+      -webkit-app-region: no-drag;
+      touch-action: none;
+    }
+
+    .wrap:hover .resize-handle { opacity: .15; }
+    .resize-handle:hover,
+    .resize-handle.dragging { opacity: .62; }
+
+    .resize-handle[data-resize="n"],
+    .resize-handle[data-resize="s"] {
+      left: 16px;
+      right: 16px;
+      height: 6px;
+      border-radius: 999px;
+      cursor: ns-resize;
+    }
+
+    .resize-handle[data-resize="n"] { top: -2px; }
+    .resize-handle[data-resize="s"] { bottom: -2px; }
+
+    .resize-handle[data-resize="w"],
+    .resize-handle[data-resize="e"] {
+      top: 20px;
+      bottom: 12px;
+      width: 6px;
+      border-radius: 999px;
+    }
+
+    .resize-handle[data-resize="w"] { left: -2px; cursor: ew-resize; }
+    .resize-handle[data-resize="e"] { right: -2px; cursor: ew-resize; }
+
+    .resize-handle[data-resize="nw"],
+    .resize-handle[data-resize="ne"],
+    .resize-handle[data-resize="sw"],
+    .resize-handle[data-resize="se"] {
+      width: 11px;
+      height: 11px;
+    }
+
+    .resize-handle[data-resize="nw"] { left: -2px; top: -2px; cursor: nwse-resize; }
+    .resize-handle[data-resize="ne"] { right: -2px; top: -2px; cursor: nesw-resize; }
+    .resize-handle[data-resize="sw"] { left: -2px; bottom: -2px; cursor: nesw-resize; }
+    .resize-handle[data-resize="se"] { right: -2px; bottom: -2px; cursor: nwse-resize; }
+
+    .window-controls {
+      position: absolute;
+      top: 0;
+      right: 6px;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity .18s ease, transform .18s ease;
+      pointer-events: none;
+      z-index: 90;
+    }
+
+    .wrap:hover .window-controls,
+    .window-controls:focus-within {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .window-btn {
+      width: 20px;
+      height: 18px;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 999px;
+      background: rgba(15, 19, 34, .45);
+      color: rgba(243, 244, 251, .85);
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      backdrop-filter: blur(10px);
+      -webkit-app-region: no-drag;
+      transition: background .14s ease, border-color .14s ease, color .14s ease;
+    }
+
+    .window-btn:hover {
+      background: rgba(255,255,255,.18);
+      border-color: rgba(255,255,255,.3);
+      color: #fff;
+    }
+
+    .window-btn.close:hover {
+      background: rgba(255,95,114,.28);
+      border-color: rgba(255,95,114,.58);
+      color: #fff;
+    }
+
+    .window-btn.active {
+      background: rgba(69,232,142,.2);
+      border-color: rgba(69,232,142,.5);
+      color: #fff;
+    }
+
+    .display-panel {
+      position: absolute;
+      top: 22px;
+      right: 6px;
+      width: min(280px, calc(100vw - 40px));
+      background: linear-gradient(180deg, rgba(20,20,38,.98), rgba(28,25,49,.98));
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: 0 16px 36px rgba(0,0,0,.28);
+      display: none;
+      z-index: 85;
+    }
+
+    .display-panel.open { display: block; }
+
+    .display-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .display-value {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .display-panel input[type="range"] {
+      width: 100%;
+      margin: 0 0 10px;
+      accent-color: #8f6bff;
+      cursor: pointer;
+    }
+
+    .card,
+    .settings-panel,
+    .display-panel {
+      opacity: var(--widget-opacity);
+      filter: brightness(var(--widget-brightness));
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,.06);
+      border-radius: 17px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+      overflow: visible;
+      backdrop-filter: blur(10px);
+      position: relative;
+    }
+
+    .converter {
+      padding: 8px 8px 4px;
+    }
+
+    .top-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 5px;
+      align-items: center;
+    }
+
+    .field {
+      min-height: 40px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 4px 6px 4px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
+    }
+
+    .amount-wrap {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .amount {
+      width: 100%;
+      border: 0;
+      outline: none;
+      background: transparent;
+      font-size: 16px;
+      color: var(--text);
+      padding: 0;
+    }
+
+    .amount::placeholder { color: rgba(243, 244, 251, .45); }
+    .amount[readonly] { color: var(--text); }
+
+    .currency {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 16px 4px 6px;
+      border-radius: 10px;
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.06);
+      flex-shrink: 0;
+      cursor: pointer;
+      min-width: 82px;
+    }
+
+    .flag, .currency-code, .currency-value { pointer-events: none; }
+    .flag { font-size: 13px; line-height: 1; }
+    .currency-code {
+      font-size: 10px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: rgba(243, 244, 251, .72);
+    }
+    .currency-value { font-size: 13px; font-weight: 600; color: var(--text); }
+
+    select {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: transparent;
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      opacity: 0;
+    }
+
+    .currency::after {
+      content: '▾';
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-52%);
+      color: rgba(243,244,251,.82);
+      font-size: 9px;
+      pointer-events: none;
+    }
+
+    select option { color: #f5f6ff; background: #1b1830; }
+
+    .swap {
+      border: 0;
+      background: transparent;
+      color: rgba(243,244,251,.62);
+      font-size: 18px;
+      cursor: pointer;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+    }
+
+    .swap:hover { background: rgba(255,255,255,.06); }
+
+    .controls-bar {
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      transform: translateY(6px);
+      transition: max-height .2s ease, opacity .18s ease, transform .18s ease;
+      pointer-events: none;
+    }
+
+    .card.show-controls .controls-bar {
+      max-height: 60px;
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .period-row {
+      padding: 0 10px 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+      position: relative;
+    }
+
+    .controls-hover-zone {
+      height: 14px;
+      margin: 0 8px 0;
+      border-radius: 0 0 14px 14px;
+      background: transparent;
+      cursor: default;
+    }
+
+    .chip {
+      border: 1px solid rgba(255,255,255,.06);
+      background: rgba(255,255,255,.07);
+      color: var(--text);
+      border-radius: 13px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: .16s ease;
+      white-space: nowrap;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
+    }
+
+    .chip.active {
+      background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.1));
+      color: var(--chip-active-text);
+      border-color: rgba(255,255,255,.1);
+    }
+
+    .signal-wrap {
+      margin-left: auto;
+      width: 30px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .signal-btn {
+      width: 30px;
+      height: 24px;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      border-radius: 10px;
+      position: relative;
+    }
+
+    .signal-btn:hover { background: rgba(255,255,255,.05); }
+
+    .signal-icon {
+      width: 22px;
+      height: 16px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 2px;
+    }
+
+    .bar {
+      width: 3px;
+      border-radius: 2px;
+      background: rgba(243,244,251,.18);
+      transition: .16s ease;
+    }
+
+    .bar:nth-child(1) { height: 5px; }
+    .bar:nth-child(2) { height: 8px; }
+    .bar:nth-child(3) { height: 12px; }
+    .bar:nth-child(4) { height: 16px; }
+
+    .signal-icon.level-1 .bar:nth-child(1),
+    .signal-icon.level-2 .bar:nth-child(-n+2),
+    .signal-icon.level-3 .bar:nth-child(-n+3),
+    .signal-icon.level-4 .bar { background: #ffffff; }
+
+    .signal-icon.off .bar { background: rgba(243,244,251,.12); }
+
+    .status-pop {
+      position: absolute;
+      top: 30px;
+      right: 0;
+      background: rgba(20, 20, 38, .96);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--text);
+      white-space: nowrap;
+      box-shadow: 0 10px 24px rgba(0,0,0,.18);
+      display: none;
+      z-index: 50;
+    }
+
+    .status-pop.show { display: block; }
+
+    .settings-panel {
+      position: absolute;
+      top: 46px;
+      right: 6px;
+      width: min(308px, calc(100vw - 40px));
+      background: linear-gradient(180deg, rgba(20,20,38,.98), rgba(28,25,49,.98));
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: 0 16px 36px rgba(0,0,0,.28);
+      display: none;
+      z-index: 60;
+    }
+
+    .settings-panel.open { display: block; }
+
+    .settings-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 10px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    .currency-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .toggle-item {
+      border: 1px solid rgba(255,255,255,.08);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 9px 10px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .toggle-item.active {
+      background: rgba(143,107,255,.18);
+      border-color: rgba(143,107,255,.35);
+    }
+
+    .toggle-mark {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,.18);
+      display: inline-block;
+      background: transparent;
+      flex-shrink: 0;
+    }
+
+    .toggle-item.active .toggle-mark {
+      background: #8f6bff;
+      border-color: #8f6bff;
+      box-shadow: 0 0 0 3px rgba(143,107,255,.16);
+    }
+
+    .extras-bar {
+      display: none;
+    }
+
+    .chart-panel {
+      position: relative;
+      border-top: 1px solid rgba(255,255,255,.06);
+      padding: 8px 8px 10px;
+      display: none;
+      background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.01));
+      border-radius: 0 0 17px 17px;
+    }
+
+    .chart-panel.open { display: block; }
+
+    .chart-summary { display: block; margin-bottom: 10px; }
+
+    .summary-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .summary-main {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+    }
+
+    .summary-title {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .summary-right {
+      text-align: right;
+      flex-shrink: 0;
+      padding-top: 1px;
+      margin-left: 4px;
+      display: flex;
+      align-items: center;
+    }
+
+    .period-diff {
+      font-size: 10px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 0px;
+      white-space: nowrap;
+      opacity: 0.4;
+    }
+
+    .period-diff.up { color: var(--green); }
+    .period-diff.down { color: var(--red); }
+    .period-diff.flat { color: var(--muted); }
+
+    .period-percent {
+      font-size: 11px;
+      margin-left: 0px;
+      white-space: nowrap;
+      opacity: 0.6;
+      white-space: nowrap;
+      opacity: 0.7;
+    }
+
+    .chart-box {
+      position: relative;
+    }
+
+    .watermark {
+      position: absolute;
+      bottom: -18px;
+      right: 14px;
+      font-size: 11px;
+      color: rgba(243,244,251,.22);
+      letter-spacing: .08em;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .chart-box {
+      position: relative;
+      height: clamp(150px, 34vh, 240px);
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.015));
+      border: 1px solid rgba(255,255,255,.06);
+      overflow: hidden;
+    }
+
+    canvas { width: 100%; height: 100%; display: block; }
+
+    .floating {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      background: rgba(25, 24, 46, .95);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      padding: 8px 10px;
+      box-shadow: 0 10px 24px rgba(0,0,0,.18);
+      min-width: 124px;
+      pointer-events: none;
+      display: none;
+    }
+
+    .floating.show { display: block; }
+    .floating .date { font-size: 12px; color: rgba(243,244,251,.72); margin-bottom: 4px; }
+    .floating .value { font-size: 14px; font-weight: 700; color: var(--text); }
+
+    @media (max-width: 380px) {
+      .period-row { overflow-x: auto; }
+      .summary-line { flex-direction: column; align-items: flex-start; }
+      .summary-main { flex-wrap: wrap; }
+      .summary-right { text-align: left; }
+      .display-panel { right: 6px; left: 6px; width: auto; }
+      .settings-panel { right: 6px; left: 6px; width: auto; }
+      .currency-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="resize-handle" data-resize="n" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="s" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="w" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="e" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="nw" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="ne" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="sw" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize="se" aria-hidden="true"></div>
+
+    <div class="window-drag-zone" aria-hidden="true"></div>
+    <div class="window-controls">
+      <button class="window-btn" id="windowMinimize" type="button" aria-label="Свернуть">−</button>
+      <button class="window-btn" id="windowPin" type="button" aria-label="Закрепить поверх всех окон">📌</button>
+      <button class="window-btn" id="windowDisplay" type="button" aria-label="Яркость и прозрачность">🔅</button>
+      <button class="window-btn close" id="windowClose" type="button" aria-label="Закрыть">×</button>
+    </div>
+    <div class="display-panel" id="displayPanel">
+      <div class="display-row">
+        <span>Яркость</span>
+        <span class="display-value" id="brightnessValue">100%</span>
+      </div>
+      <input id="brightnessRange" type="range" min="70" max="140" step="1" value="100" />
+      <div class="display-row">
+        <span>Прозрачность</span>
+        <span class="display-value" id="opacityValue">100%</span>
+      </div>
+      <input id="opacityRange" type="range" min="55" max="100" step="1" value="100" />
+    </div>
+
+    <div class="card">
+      <div class="converter">
+        <div class="top-row">
+          <div class="field">
+            <div class="amount-wrap">
+              <input id="amount" class="amount" type="number" min="0" step="0.01" value="1" />
+            </div>
+            <label class="currency">
+              <span class="flag" id="fromFlag">🇺🇸</span>
+              <span class="currency-code" id="fromCode">US</span>
+              <span class="currency-value" id="fromValueLabel">USD</span>
+              <select id="from"></select>
+            </label>
+          </div>
+
+          <button class="swap" id="swap" aria-label="Поменять валюты">⇄</button>
+
+          <div class="field">
+            <div class="amount-wrap">
+              <input id="result" class="amount" type="text" value="—" readonly />
+            </div>
+            <label class="currency">
+              <span class="flag" id="toFlag">🇷🇺</span>
+              <span class="currency-code" id="toCode">RU</span>
+              <span class="currency-value" id="toValueLabel">RUB</span>
+              <select id="to"></select>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      
+
+      <div class="controls-hover-zone" id="controlsHoverZone"></div>
+
+      <div class="controls-bar" id="controlsBar">
+        <div class="period-row" id="periodRow">
+          <button class="chip" data-period="1d">День</button>
+          <button class="chip" data-period="1w">Неделя</button>
+          <button class="chip" data-period="1m">Месяц</button>
+          <button class="chip active" data-period="1y">Год</button>
+          <button class="chip" data-period="all">Всё время</button>
+          <div class="signal-wrap" id="signalWrap">
+            <button class="signal-btn" id="signalBtn" aria-label="Настройки и статус сети">
+              <div class="signal-icon level-4" id="signalIcon">
+                <span class="bar"></span>
+                <span class="bar"></span>
+                <span class="bar"></span>
+                <span class="bar"></span>
+              </div>
+            </button>
+            <div class="status-pop" id="statusPop">Сеть в норме</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-panel open" id="chartPanel">
+        <div class="chart-summary">
+          
+          <div class="summary-line">
+            <div class="summary-main">
+              <div class="summary-title" id="chartTitle">1 USD = — RUB</div>
+              <div class="period-diff flat" id="periodDiff">—</div>
+            </div>
+            <div class="summary-right">
+              <span class="period-percent" id="periodPercent">—</span>
+            </div>
+          </div>
+        </div>
+        <div class="chart-box" id="chartBox">
+          <canvas id="chart" width="500" height="190"></canvas>
+          
+          <div class="floating" id="floating">
+            <div class="date" id="floatingDate"></div>
+            <div class="value" id="floatingValue"></div>
+          </div>
+        </div>
+                
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-panel" id="settingsPanel">
+      <div class="settings-title">Валюта</div>
+      <div class="currency-grid" id="currencyGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const allCurrencies = ['RUB', 'USD', 'EUR', 'CNY', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK', 'SGD', 'HKD'];
+    const STORAGE_KEY = 'currency_widget_settings_v2';
+    const DISPLAY_KEY = 'currency_widget_display_v1';
+    const PIN_KEY = 'currency_widget_pin_v1';
+
+    const flags = {
+      RUB: '🇷🇺', USD: '🇺🇸', EUR: '🇪🇺', CNY: '🇨🇳', GBP: '🇬🇧', JPY: '🇯🇵',
+      CHF: '🇨🇭', CAD: '🇨🇦', AUD: '🇦🇺', NZD: '🇳🇿', SEK: '🇸🇪', NOK: '🇳🇴',
+      SGD: '🇸🇬', HKD: '🇭🇰'
+    };
+    const shortCodes = {
+      RUB: 'RU', USD: 'US', EUR: 'EU', CNY: 'CN', GBP: 'UK', JPY: 'JP',
+      CHF: 'CH', CAD: 'CA', AUD: 'AU', NZD: 'NZ', SEK: 'SE', NOK: 'NO',
+      SGD: 'SG', HKD: 'HK'
+    };
+    const periodMap = {
+      '1d': { label: 'День', days: 2 },
+      '1w': { label: 'Неделя', days: 8 },
+      '1m': { label: 'Месяц', days: 31 },
+      '1y': { label: 'Год', days: 365 },
+      'all': { label: 'Всё время', days: null, from: '1999-01-04' }
+    };
+    const AUTO_REFRESH_MS = 2 * 60 * 1000;
+    const HISTORY_REFRESH_MS = 3 * 60 * 1000;
+    const REQUEST_TIMEOUT_MS = 9000;
+    const INTERACTION_HIDE_MS = 9 * 1000;
+    const SOURCE_LABELS = {
+      frankfurter: 'Frankfurter',
+      openErApi: 'Open ER API',
+      fawaz: 'Fawaz Currency API'
+    };
+
+    const amountEl = document.getElementById('amount');
+    const resultEl = document.getElementById('result');
+    const fromEl = document.getElementById('from');
+    const toEl = document.getElementById('to');
+    const fromFlagEl = document.getElementById('fromFlag');
+    const toFlagEl = document.getElementById('toFlag');
+    const fromCodeEl = document.getElementById('fromCode');
+    const toCodeEl = document.getElementById('toCode');
+    const fromValueLabelEl = document.getElementById('fromValueLabel');
+    const toValueLabelEl = document.getElementById('toValueLabel');
+    const chartPanelEl = document.getElementById('chartPanel');
+    const chartTitleEl = document.getElementById('chartTitle');
+    const periodDiffEl = document.getElementById('periodDiff');
+    const periodPercentEl = document.getElementById('periodPercent');
+    const chartBoxEl = document.getElementById('chartBox');
+    const floatingEl = document.getElementById('floating');
+    const floatingDateEl = document.getElementById('floatingDate');
+    const floatingValueEl = document.getElementById('floatingValue');
+    const signalIconEl = document.getElementById('signalIcon');
+    const signalBtnEl = document.getElementById('signalBtn');
+    const statusPopEl = document.getElementById('statusPop');
+    const settingsPanelEl = document.getElementById('settingsPanel');
+    const currencyGridEl = document.getElementById('currencyGrid');
+    const signalWrapEl = document.getElementById('signalWrap');
+    const controlsHoverZoneEl = document.getElementById('controlsHoverZone');
+    const controlsBarEl = document.getElementById('controlsBar');
+    const wrapEl = document.querySelector('.wrap');
+    const resizeHandles = [...document.querySelectorAll('.resize-handle[data-resize]')];
+    const cardEl = document.querySelector('.card');
+    const windowMinimizeEl = document.getElementById('windowMinimize');
+    const windowPinEl = document.getElementById('windowPin');
+    const windowDisplayEl = document.getElementById('windowDisplay');
+    const windowCloseEl = document.getElementById('windowClose');
+    const displayPanelEl = document.getElementById('displayPanel');
+    const brightnessRangeEl = document.getElementById('brightnessRange');
+    const opacityRangeEl = document.getElementById('opacityRange');
+    const brightnessValueEl = document.getElementById('brightnessValue');
+    const opacityValueEl = document.getElementById('opacityValue');
+    const canvas = document.getElementById('chart');
+    const ctx = canvas.getContext('2d');
+    const MIN_WINDOW_WIDTH = 360;
+    const MIN_WINDOW_HEIGHT = 340;
+
+    let activePeriod = '1y';
+    let chartVisible = true;
+    let historyPoints = [];
+    let networkState = { level: 4, text: 'Сеть в норме' };
+    let settingsOpen = false;
+    let displayOpen = false;
+    let pinned = false;
+    let resizeState = null;
+    let latestSource = null;
+    let historySource = null;
+    let latestDateText = '';
+    let lastHistoryLoadAt = 0;
+    let interactionActive = true;
+    let interactionTimer = null;
+    let autoRefreshTimer = null;
+    let autoRefreshInFlight = false;
+    let hoverTimer = null;
+    let settings = loadSettings();
+    let displaySettings = loadDisplaySettings();
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return { enabledCurrencies: ['RUB', 'USD', 'EUR', 'CNY', 'GBP', 'JPY'] };
+        const parsed = JSON.parse(raw);
+        const enabled = Array.isArray(parsed.enabledCurrencies)
+          ? parsed.enabledCurrencies.filter(c => allCurrencies.includes(c))
+          : ['RUB', 'USD', 'EUR', 'CNY', 'GBP', 'JPY'];
+        return { enabledCurrencies: enabled.length >= 2 ? enabled : ['RUB', 'USD', 'EUR', 'CNY', 'GBP', 'JPY'] };
+      } catch {
+        return { enabledCurrencies: ['RUB', 'USD', 'EUR', 'CNY', 'GBP', 'JPY'] };
+      }
+    }
+
+    function loadDisplaySettings() {
+      try {
+        const raw = localStorage.getItem(DISPLAY_KEY);
+        if (!raw) return { brightness: 100, opacity: 100 };
+        const parsed = JSON.parse(raw);
+        const brightness = Math.min(140, Math.max(70, Number(parsed.brightness || 100)));
+        const opacity = Math.min(100, Math.max(55, Number(parsed.opacity || 100)));
+        return { brightness, opacity };
+      } catch {
+        return { brightness: 100, opacity: 100 };
+      }
+    }
+
+    function saveDisplaySettings() {
+      localStorage.setItem(DISPLAY_KEY, JSON.stringify(displaySettings));
+    }
+
+    function applyDisplaySettings() {
+      const brightness = displaySettings.brightness;
+      const opacity = displaySettings.opacity;
+      document.documentElement.style.setProperty('--widget-brightness', (brightness / 100).toFixed(2));
+      document.documentElement.style.setProperty('--widget-opacity', (opacity / 100).toFixed(2));
+      brightnessRangeEl.value = String(brightness);
+      opacityRangeEl.value = String(opacity);
+      brightnessValueEl.textContent = `${brightness}%`;
+      opacityValueEl.textContent = `${opacity}%`;
+    }
+
+    function openDisplayPanel() {
+      displayOpen = true;
+      hideStatusPop();
+      closeSettings();
+      displayPanelEl.classList.add('open');
+      windowDisplayEl.classList.add('active');
+      markInteraction();
+    }
+
+    function closeDisplayPanel() {
+      displayOpen = false;
+      displayPanelEl.classList.remove('open');
+      windowDisplayEl.classList.remove('active');
+      markInteraction();
+    }
+
+    function toggleDisplayPanel() {
+      displayOpen ? closeDisplayPanel() : openDisplayPanel();
+    }
+
+    function syncPinUi() {
+      windowPinEl.classList.toggle('active', pinned);
+      windowPinEl.setAttribute('aria-pressed', String(pinned));
+    }
+
+    async function setPinnedState(nextPinned, save = true) {
+      const requested = Boolean(nextPinned);
+      let actual = requested;
+      if (window.widgetWindow?.setPinned) {
+        try {
+          actual = await window.widgetWindow.setPinned(requested);
+        } catch {
+          actual = requested;
+        }
+      }
+      pinned = Boolean(actual);
+      syncPinUi();
+      if (save) localStorage.setItem(PIN_KEY, pinned ? '1' : '0');
+    }
+
+    function normalizeCode(code) {
+      return String(code || '').trim().toUpperCase();
+    }
+
+    function formatIsoDate(date) {
+      return date.toISOString().slice(0, 10);
+    }
+
+    function parseDateLabelFromUnix(ts) {
+      if (!Number.isFinite(ts)) return '';
+      const d = new Date(ts * 1000);
+      if (Number.isNaN(d.getTime())) return '';
+      return formatIsoDate(d);
+    }
+
+    function computeCrossRate(baseCode, ratesObj, from, to) {
+      const base = normalizeCode(baseCode);
+      const source = normalizeCode(from);
+      const target = normalizeCode(to);
+      if (source === target) return 1;
+      const rates = ratesObj || {};
+      const sourceRate = source === base ? 1 : Number(rates[source]);
+      const targetRate = target === base ? 1 : Number(rates[target]);
+      if (!Number.isFinite(sourceRate) || !Number.isFinite(targetRate) || sourceRate === 0) {
+        throw new Error('pair unavailable');
+      }
+      return targetRate / sourceRate;
+    }
+
+    async function fetchJsonWithTimeout(url, timeoutMs = REQUEST_TIMEOUT_MS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, {
+          signal: controller.signal,
+          cache: 'no-store'
+        });
+        if (!res.ok) {
+          throw new Error(`${res.status} ${res.statusText}`);
+        }
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function getSourceLabel(sourceKey) {
+      return SOURCE_LABELS[sourceKey] || sourceKey || 'источник недоступен';
+    }
+
+    function updateHealthyStatusText() {
+      const latestLabel = getSourceLabel(latestSource);
+      const historyLabel = getSourceLabel(historySource || latestSource);
+      let text = `Сеть в норме · курсы: ${latestLabel}`;
+      if (historyLabel) text += ` · график: ${historyLabel}`;
+      if (latestDateText) text += ` · ${latestDateText}`;
+      setSignalLevel(4, text);
+    }
+
+    function applyChartPanelVisibility() {
+      chartPanelEl.classList.toggle('open', chartVisible && interactionActive);
+    }
+
+    function markInteraction() {
+      interactionActive = true;
+      applyChartPanelVisibility();
+      if (interactionTimer) clearTimeout(interactionTimer);
+      if (!settingsOpen && !displayOpen) {
+        interactionTimer = setTimeout(() => {
+          interactionActive = false;
+          applyChartPanelVisibility();
+        }, INTERACTION_HIDE_MS);
+      }
+    }
+
+    async function fetchLatestFromFrankfurter(amount, from, to) {
+      const data = await fetchJsonWithTimeout('https://api.frankfurter.app/latest');
+      const pairRate = computeCrossRate(data.base, data.rates, from, to);
+      return {
+        source: 'frankfurter',
+        converted: Number(amount) * pairRate,
+        oneRate: pairRate,
+        date: data.date || ''
+      };
+    }
+
+    async function fetchLatestFromOpenErApi(amount, from, to) {
+      const source = normalizeCode(from);
+      const target = normalizeCode(to);
+      const data = await fetchJsonWithTimeout(`https://open.er-api.com/v6/latest/${encodeURIComponent(source)}`);
+      const pairRate = Number(data?.rates?.[target]);
+      if (!Number.isFinite(pairRate)) throw new Error('pair unavailable');
+      const date = parseDateLabelFromUnix(Number(data?.time_last_update_unix));
+      return {
+        source: 'openErApi',
+        converted: Number(amount) * pairRate,
+        oneRate: pairRate,
+        date
+      };
+    }
+
+    async function fetchLatestFromFawaz(amount, from, to) {
+      const source = normalizeCode(from).toLowerCase();
+      const target = normalizeCode(to).toLowerCase();
+      const data = await fetchJsonWithTimeout(`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${source}.json`);
+      const pairRate = Number(data?.[source]?.[target]);
+      if (!Number.isFinite(pairRate)) throw new Error('pair unavailable');
+      return {
+        source: 'fawaz',
+        converted: Number(amount) * pairRate,
+        oneRate: pairRate,
+        date: data?.date || ''
+      };
+    }
+
+    async function fetchLatestWithFallback(amount, from, to) {
+      const providers = [fetchLatestFromFrankfurter, fetchLatestFromOpenErApi, fetchLatestFromFawaz];
+      const errors = [];
+      for (const provider of providers) {
+        try {
+          return await provider(amount, from, to);
+        } catch (err) {
+          errors.push(err?.message || String(err));
+        }
+      }
+      throw new Error(errors.join(' | '));
+    }
+
+    function buildDateSampleList(start, end, period) {
+      const startDate = new Date(start);
+      const endDate = new Date(end);
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return [];
+      const stepByPeriod = {
+        '1d': 1,
+        '1w': 1,
+        '1m': 1,
+        '1y': 7,
+        'all': 30
+      };
+      const maxByPeriod = {
+        '1d': 12,
+        '1w': 20,
+        '1m': 45,
+        '1y': 70,
+        'all': 140
+      };
+      const stepDays = stepByPeriod[period] || 1;
+      const maxPoints = maxByPeriod[period] || 70;
+      const points = [];
+      const cursor = new Date(startDate);
+      while (cursor <= endDate) {
+        points.push(formatIsoDate(cursor));
+        cursor.setDate(cursor.getDate() + stepDays);
+      }
+      const endIso = formatIsoDate(endDate);
+      if (!points.length || points[points.length - 1] !== endIso) points.push(endIso);
+      if (points.length <= maxPoints) return points;
+      const stride = Math.ceil(points.length / maxPoints);
+      return points.filter((_, index) => index % stride === 0 || index === points.length - 1);
+    }
+
+    async function mapWithConcurrency(items, limit, worker) {
+      const results = new Array(items.length);
+      let index = 0;
+      async function run() {
+        while (index < items.length) {
+          const current = index++;
+          results[current] = await worker(items[current], current);
+        }
+      }
+      const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, () => run());
+      await Promise.all(workers);
+      return results;
+    }
+
+    async function fetchHistoryFromFrankfurter(start, end, from, to) {
+      const data = await fetchJsonWithTimeout(`https://api.frankfurter.app/${start}..${end}`, REQUEST_TIMEOUT_MS + 2000);
+      const points = Object.entries(data?.rates || {})
+        .map(([date, rates]) => {
+          try {
+            return { date, value: computeCrossRate(data.base, rates, from, to) };
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+      if (!points.length) throw new Error('history empty');
+      return { source: 'frankfurter', points };
+    }
+
+    async function fetchHistoryFromFawaz(start, end, from, to, period) {
+      const dates = buildDateSampleList(start, end, period);
+      const source = normalizeCode(from).toLowerCase();
+      const target = normalizeCode(to).toLowerCase();
+      const raw = await mapWithConcurrency(dates, 6, async (dateTag) => {
+        try {
+          const data = await fetchJsonWithTimeout(`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${dateTag}/v1/currencies/${source}.json`, REQUEST_TIMEOUT_MS + 2000);
+          const value = Number(data?.[source]?.[target]);
+          if (!Number.isFinite(value)) return null;
+          return { date: data?.date || dateTag, value };
+        } catch {
+          return null;
+        }
+      });
+      const unique = new Map();
+      raw.filter(Boolean).forEach((point) => unique.set(point.date, point));
+      const points = [...unique.values()].sort((a, b) => a.date.localeCompare(b.date));
+      if (points.length < 2) throw new Error('history fallback empty');
+      return { source: 'fawaz', points };
+    }
+
+    async function fetchHistoryWithFallback(start, end, from, to, period) {
+      const providers = [
+        () => fetchHistoryFromFrankfurter(start, end, from, to),
+        () => fetchHistoryFromFawaz(start, end, from, to, period)
+      ];
+      const errors = [];
+      for (const provider of providers) {
+        try {
+          return await provider();
+        } catch (err) {
+          errors.push(err?.message || String(err));
+        }
+      }
+      throw new Error(errors.join(' | '));
+    }
+
+    async function beginWindowResize(direction, event) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const fallbackBounds = {
+        x: window.screenX,
+        y: window.screenY,
+        width: window.outerWidth,
+        height: window.outerHeight
+      };
+      let startBounds = fallbackBounds;
+      if (window.widgetWindow?.getBounds) {
+        try {
+          startBounds = await window.widgetWindow.getBounds() || fallbackBounds;
+        } catch {
+          startBounds = fallbackBounds;
+        }
+      }
+
+      resizeState = {
+        direction,
+        startX: event.screenX,
+        startY: event.screenY,
+        startBounds
+      };
+      document.body.classList.add('resizing');
+      document.body.style.cursor = getResizeCursor(direction);
+      resizeHandles
+        .filter(handle => handle.dataset.resize === direction)
+        .forEach(handle => handle.classList.add('dragging'));
+
+      window.addEventListener('mousemove', handleWindowResizeMove);
+      window.addEventListener('mouseup', endWindowResize, { once: true });
+    }
+
+    function handleWindowResizeMove(event) {
+      if (!resizeState) return;
+      const { direction, startX, startY, startBounds } = resizeState;
+      const dx = event.screenX - startX;
+      const dy = event.screenY - startY;
+      const nextBounds = {
+        x: startBounds.x,
+        y: startBounds.y,
+        width: startBounds.width,
+        height: startBounds.height
+      };
+
+      if (direction.includes('e')) nextBounds.width = startBounds.width + dx;
+      if (direction.includes('s')) nextBounds.height = startBounds.height + dy;
+      if (direction.includes('w')) {
+        nextBounds.x = startBounds.x + dx;
+        nextBounds.width = startBounds.width - dx;
+      }
+      if (direction.includes('n')) {
+        nextBounds.y = startBounds.y + dy;
+        nextBounds.height = startBounds.height - dy;
+      }
+
+      if (nextBounds.width < MIN_WINDOW_WIDTH) {
+        if (direction.includes('w')) {
+          nextBounds.x = startBounds.x + (startBounds.width - MIN_WINDOW_WIDTH);
+        }
+        nextBounds.width = MIN_WINDOW_WIDTH;
+      }
+
+      if (nextBounds.height < MIN_WINDOW_HEIGHT) {
+        if (direction.includes('n')) {
+          nextBounds.y = startBounds.y + (startBounds.height - MIN_WINDOW_HEIGHT);
+        }
+        nextBounds.height = MIN_WINDOW_HEIGHT;
+      }
+
+      window.widgetWindow?.setBounds?.(nextBounds);
+    }
+
+    function endWindowResize() {
+      resizeState = null;
+      window.removeEventListener('mousemove', handleWindowResizeMove);
+      resizeHandles.forEach(handle => handle.classList.remove('dragging'));
+      document.body.classList.remove('resizing');
+      document.body.style.cursor = '';
+    }
+
+    function getResizeCursor(direction) {
+      if (direction === 'n' || direction === 's') return 'ns-resize';
+      if (direction === 'e' || direction === 'w') return 'ew-resize';
+      if (direction === 'nw' || direction === 'se') return 'nwse-resize';
+      if (direction === 'ne' || direction === 'sw') return 'nesw-resize';
+      return 'default';
+    }
+
+    function saveSettings() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    }
+
+    function getEnabledCurrencies() {
+      return settings.enabledCurrencies.filter(c => allCurrencies.includes(c));
+    }
+
+    function populateSelect(selectEl, selectedValue) {
+      const enabled = getEnabledCurrencies();
+      selectEl.innerHTML = enabled.map(c => `<option value="${c}">${c}</option>`).join('');
+      if (enabled.includes(selectedValue)) selectEl.value = selectedValue;
+      else selectEl.value = enabled[0];
+    }
+
+    function syncSelectors() {
+      const currentFrom = fromEl.value || 'USD';
+      const currentTo = toEl.value || 'RUB';
+      populateSelect(fromEl, currentFrom);
+      populateSelect(toEl, currentTo);
+      if (fromEl.value === toEl.value) {
+        const enabled = getEnabledCurrencies();
+        const alt = enabled.find(c => c !== fromEl.value);
+        if (alt) toEl.value = alt;
+      }
+      setFlags();
+    }
+
+    function renderCurrencySettings() {
+      currencyGridEl.innerHTML = allCurrencies.map(code => {
+        const active = settings.enabledCurrencies.includes(code);
+        return `<button class="toggle-item ${active ? 'active' : ''}" data-code="${code}" type="button"><span>${code}</span><span class="toggle-mark"></span></button>`;
+      }).join('');
+
+      currencyGridEl.querySelectorAll('.toggle-item').forEach(btn => {
+        btn.addEventListener('click', () => toggleCurrency(btn.dataset.code));
+      });
+    }
+
+    function toggleCurrency(code) {
+      const enabled = getEnabledCurrencies();
+      const has = enabled.includes(code);
+      if (has && enabled.length <= 2) return;
+      settings.enabledCurrencies = has ? enabled.filter(c => c !== code) : [...enabled, code];
+      saveSettings();
+      renderCurrencySettings();
+      syncSelectors();
+      updateConverter();
+    }
+
+    function setFlags() {
+      fromFlagEl.textContent = flags[fromEl.value] || '🏳️';
+      toFlagEl.textContent = flags[toEl.value] || '🏳️';
+      fromCodeEl.textContent = shortCodes[fromEl.value] || '--';
+      toCodeEl.textContent = shortCodes[toEl.value] || '--';
+      fromValueLabelEl.textContent = fromEl.value;
+      toValueLabelEl.textContent = toEl.value;
+    }
+
+    function setSignalLevel(level, text = networkState.text) {
+      networkState = { level, text };
+      signalIconEl.className = 'signal-icon';
+      if (level <= 0) signalIconEl.classList.add('off');
+      else signalIconEl.classList.add(`level-${Math.min(level, 4)}`);
+      statusPopEl.textContent = text;
+    }
+
+    function showStatusPop() {
+      if (settingsOpen || displayOpen) return;
+      statusPopEl.classList.add('show');
+    }
+
+    function hideStatusPop() {
+      statusPopEl.classList.remove('show');
+    }
+
+    function openSettings() {
+      settingsOpen = true;
+      hideStatusPop();
+      closeDisplayPanel();
+      settingsPanelEl.classList.add('open');
+      markInteraction();
+    }
+
+    function closeSettings() {
+      settingsOpen = false;
+      settingsPanelEl.classList.remove('open');
+      markInteraction();
+    }
+
+    function toggleSettings() {
+      settingsOpen ? closeSettings() : openSettings();
+    }
+
+    function formatNum(value, digits = 2) {
+      return new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: digits }).format(value);
+    }
+
+    function formatSigned(value, digits = 2) {
+      const abs = Math.abs(value);
+      return `${value >= 0 ? '+' : '−'}${formatNum(abs, digits)}`;
+    }
+
+    function formatDisplayDate(dateStr) {
+      const d = new Date(dateStr);
+      return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+    }
+
+    function getRangeStart(period) {
+      const cfg = periodMap[period];
+      if (cfg.from) return cfg.from;
+      const d = new Date();
+      d.setDate(d.getDate() - cfg.days);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function renderPeriodMetrics(points) {
+      if (!points.length) {
+        periodDiffEl.textContent = '—';
+        periodPercentEl.textContent = '—';
+        periodDiffEl.className = 'period-diff flat';
+        periodPercentEl.style.color = 'var(--muted)';
+        return;
+      }
+      const first = points[0].value;
+      const last = points[points.length - 1].value;
+      const diff = last - first;
+      const pct = first !== 0 ? (diff / first) * 100 : 0;
+      const state = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+      const arrow = '';
+      const to = toEl.value;
+      const diffDigits = Math.abs(diff) < 1 ? 6 : 2;
+      const pctDigits = Math.abs(pct) < 10 ? 2 : 1;
+      periodDiffEl.className = `period-diff ${state}`;
+      periodDiffEl.textContent = `${formatSigned(diff, diffDigits)} ${to}`;
+      periodPercentEl.textContent = `${formatSigned(pct, pctDigits)}% за ${periodMap[activePeriod].label.toLowerCase()}`;
+      periodPercentEl.style.color = state === 'up' ? 'var(--green)' : state === 'down' ? 'var(--red)' : 'var(--muted)';
+    }
+
+    async function updateConverter(options = {}) {
+      const includeHistory = options.includeHistory !== false;
+      const amount = Number(amountEl.value || 0);
+      const from = fromEl.value;
+      const to = toEl.value;
+      setFlags();
+      if (!amount && amount !== 0) return;
+      if (from === to) {
+        resultEl.value = formatNum(amount, 4);
+        chartTitleEl.textContent = `1 ${from} = 1 ${to}`;
+        renderPeriodMetrics([{ value: 1 }, { value: 1 }]);
+        latestSource = null;
+        historySource = null;
+        latestDateText = '';
+        setSignalLevel(4, 'Сеть в норме');
+        drawFlatLine();
+        return;
+      }
+      try {
+        const latestData = await fetchLatestWithFallback(amount, from, to);
+        latestSource = latestData.source;
+        latestDateText = latestData.date ? `курс от ${latestData.date}` : '';
+        resultEl.value = formatNum(latestData.converted, latestData.converted < 1 ? 6 : 2);
+        chartTitleEl.textContent = `1 ${from} = ${formatNum(latestData.oneRate, latestData.oneRate < 1 ? 6 : 2)} ${to}`;
+        updateHealthyStatusText();
+        if (chartVisible && includeHistory) await loadHistory({ force: true });
+      } catch {
+        resultEl.value = 'Ошибка';
+        renderPeriodMetrics([]);
+        setSignalLevel(0, 'Нет соединения с источником курсов');
+      }
+    }
+
+    async function loadHistory(options = {}) {
+      const force = Boolean(options.force);
+      const from = fromEl.value;
+      const to = toEl.value;
+      if (from === to) { drawFlatLine(); return; }
+      const now = Date.now();
+      if (!force && now - lastHistoryLoadAt < HISTORY_REFRESH_MS && historyPoints.length) {
+        drawChart(historyPoints);
+        return;
+      }
+      const start = getRangeStart(activePeriod);
+      const end = new Date().toISOString().slice(0, 10);
+      try {
+        const historyData = await fetchHistoryWithFallback(start, end, from, to, activePeriod);
+        historySource = historyData.source;
+        historyPoints = historyData.points;
+        if (!historyPoints.length) throw new Error('empty');
+        lastHistoryLoadAt = Date.now();
+        renderPeriodMetrics(historyPoints);
+        updateHealthyStatusText();
+        drawChart(historyPoints);
+      } catch {
+        historyPoints = [];
+        clearCanvas();
+        renderPeriodMetrics([]);
+        setSignalLevel(1, 'Сеть нестабильна или история недоступна');
+      }
+    }
+
+    function restartAutoRefresh() {
+      if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+      autoRefreshTimer = setInterval(async () => {
+        if (autoRefreshInFlight) return;
+        autoRefreshInFlight = true;
+        try {
+          await updateConverter({ includeHistory: false });
+          if (chartVisible) await loadHistory({ force: false });
+        } catch {
+          // Errors are reflected in signal state inside update functions.
+        } finally {
+          autoRefreshInFlight = false;
+        }
+      }, AUTO_REFRESH_MS);
+    }
+
+    function syncCanvasSize() {
+      const targetWidth = Math.max(320, Math.floor(chartBoxEl.clientWidth));
+      const targetHeight = Math.max(140, Math.floor(chartBoxEl.clientHeight || 140));
+      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+      }
+    }
+
+    function clearCanvas() {
+      syncCanvasSize();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      floatingEl.classList.remove('show');
+    }
+
+    function drawFlatLine() {
+      historyPoints = [];
+      clearCanvas();
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.beginPath();
+      ctx.moveTo(20, h / 2);
+      ctx.lineTo(w - 20, h / 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#8f6bff';
+      ctx.stroke();
+    }
+
+    function drawChart(points) {
+      clearCanvas();
+      const w = canvas.width;
+      const h = canvas.height;
+      const pad = { top: 14, right: 8, bottom: 24, left: 8 };
+      const plotW = w - pad.left - pad.right;
+      const plotH = h - pad.top - pad.bottom;
+      const min = Math.min(...points.map(p => p.value));
+      const max = Math.max(...points.map(p => p.value));
+      const range = max - min || 1;
+      ctx.strokeStyle = 'rgba(243,244,251,.09)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 4; i++) {
+        const y = pad.top + (plotH / 3) * i;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(w - pad.right, y);
+        ctx.stroke();
+      }
+      const gradient = ctx.createLinearGradient(0, 0, w, 0);
+      gradient.addColorStop(0, '#8f6bff');
+      gradient.addColorStop(1, '#c86fff');
+      ctx.beginPath();
+      points.forEach((p, i) => {
+        const x = pad.left + (i / Math.max(points.length - 1, 1)) * plotW;
+        const y = pad.top + (1 - (p.value - min) / range) * plotH;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = gradient;
+      ctx.stroke();
+      const firstDate = points[0]?.date;
+      const midDate = points[Math.floor(points.length / 2)]?.date;
+      const lastDate = points[points.length - 1]?.date;
+      ctx.fillStyle = 'rgba(243,244,251,.7)';
+      ctx.font = '12px Inter, Arial, sans-serif';
+      if (firstDate) ctx.fillText(formatAxisDate(firstDate), 0, h - 4);
+      if (midDate) ctx.fillText(formatAxisDate(midDate), w / 2 - 18, h - 4);
+      if (lastDate) ctx.fillText(formatAxisDate(lastDate), w - 40, h - 4);
+    }
+
+    function formatAxisDate(dateStr) {
+      const d = new Date(dateStr);
+      return d.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '');
+    }
+
+    function updatePeriodButtons(clickedPeriod = null) {
+      if (clickedPeriod) markInteraction();
+      const buttons = [...document.querySelectorAll('.chip')];
+      if (clickedPeriod && activePeriod === clickedPeriod && chartVisible) chartVisible = false;
+      else {
+        if (clickedPeriod && activePeriod !== clickedPeriod) {
+          activePeriod = clickedPeriod;
+          lastHistoryLoadAt = 0;
+        } else if (clickedPeriod) {
+          activePeriod = clickedPeriod;
+        }
+        chartVisible = true;
+      }
+      buttons.forEach(btn => btn.classList.toggle('active', chartVisible && btn.dataset.period === activePeriod));
+      applyChartPanelVisibility();
+      if (chartVisible) loadHistory({ force: true });
+    }
+
+    document.querySelectorAll('.chip').forEach(btn => {
+      btn.addEventListener('click', () => updatePeriodButtons(btn.dataset.period));
+    });
+
+    document.getElementById('swap').addEventListener('click', () => {
+      markInteraction();
+      const prev = fromEl.value;
+      fromEl.value = toEl.value;
+      toEl.value = prev;
+      setFlags();
+      updateConverter();
+    });
+
+    amountEl.addEventListener('input', () => {
+      markInteraction();
+      updateConverter();
+    });
+    fromEl.addEventListener('change', () => {
+      markInteraction();
+      updateConverter();
+    });
+    toEl.addEventListener('change', () => {
+      markInteraction();
+      updateConverter();
+    });
+    resizeHandles.forEach((handle) => {
+      handle.addEventListener('mousedown', (event) => {
+        beginWindowResize(handle.dataset.resize, event);
+      });
+    });
+
+    function showControls() {
+      markInteraction();
+      cardEl.classList.add('show-controls');
+    }
+
+    function hideControls() {
+      if (settingsOpen || displayOpen) return;
+      cardEl.classList.remove('show-controls');
+    }
+
+    controlsHoverZoneEl.addEventListener('mouseenter', showControls);
+    controlsHoverZoneEl.addEventListener('mousemove', showControls);
+    controlsBarEl.addEventListener('mouseenter', showControls);
+    controlsBarEl.addEventListener('mousemove', showControls);
+    cardEl.addEventListener('mouseleave', hideControls);
+    wrapEl.addEventListener('mouseenter', markInteraction);
+    wrapEl.addEventListener('mousemove', markInteraction);
+    wrapEl.addEventListener('click', markInteraction);
+    wrapEl.addEventListener('focusin', markInteraction);
+    window.addEventListener('keydown', markInteraction);
+
+    signalBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSettings();
+    });
+
+    windowDisplayEl?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleDisplayPanel();
+    });
+
+    windowPinEl?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await setPinnedState(!pinned);
+    });
+
+    signalBtnEl.addEventListener('mouseenter', () => {
+      hoverTimer = setTimeout(showStatusPop, 220);
+    });
+
+    signalBtnEl.addEventListener('mouseleave', () => {
+      clearTimeout(hoverTimer);
+      hideStatusPop();
+    });
+
+    signalBtnEl.addEventListener('mousedown', () => {
+      hoverTimer = setTimeout(showStatusPop, 500);
+    });
+
+    signalBtnEl.addEventListener('mouseup', () => {
+      clearTimeout(hoverTimer);
+    });
+
+    document.addEventListener('click', async (e) => {
+      const target = e.target;
+      if (!settingsPanelEl.contains(target) && !signalWrapEl.contains(target)) closeSettings();
+      if (!displayPanelEl.contains(target) && !windowDisplayEl.contains(target)) closeDisplayPanel();
+    });
+
+    // Prevent closing when interacting inside settings
+    settingsPanelEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    settingsPanelEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+
+    displayPanelEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    displayPanelEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+
+    brightnessRangeEl.addEventListener('input', () => {
+      displaySettings.brightness = Number(brightnessRangeEl.value);
+      applyDisplaySettings();
+      saveDisplaySettings();
+    });
+
+    opacityRangeEl.addEventListener('input', () => {
+      displaySettings.opacity = Number(opacityRangeEl.value);
+      applyDisplaySettings();
+      saveDisplaySettings();
+    });
+
+    windowMinimizeEl?.addEventListener('click', () => {
+      window.widgetWindow?.minimize?.();
+    });
+
+    windowCloseEl?.addEventListener('click', () => {
+      window.widgetWindow?.close?.();
+    });
+
+    chartBoxEl.addEventListener('mousemove', (e) => {
+      if (!historyPoints.length || !chartVisible) return;
+      const rect = chartBoxEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const index = Math.max(0, Math.min(historyPoints.length - 1, Math.round((x / rect.width) * (historyPoints.length - 1))));
+      const point = historyPoints[index];
+      if (!point) return;
+      floatingDateEl.textContent = formatDisplayDate(point.date);
+      floatingValueEl.textContent = `1 ${fromEl.value} = ${formatNum(point.value, point.value < 1 ? 6 : 2)} ${toEl.value}`;
+      floatingEl.classList.add('show');
+    });
+
+    chartBoxEl.addEventListener('mouseleave', () => {
+      floatingEl.classList.remove('show');
+    });
+
+    window.addEventListener('resize', () => {
+      if (!chartVisible) return;
+      if (fromEl.value === toEl.value) {
+        drawFlatLine();
+      } else if (historyPoints.length) {
+        drawChart(historyPoints);
+      } else {
+        clearCanvas();
+      }
+    });
+    window.addEventListener('blur', endWindowResize);
+    window.addEventListener('online', () => {
+      updateConverter({ includeHistory: true });
+    });
+    window.addEventListener('offline', () => {
+      setSignalLevel(0, 'Нет подключения к сети');
+    });
+    window.addEventListener('beforeunload', () => {
+      if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+      if (interactionTimer) clearTimeout(interactionTimer);
+    });
+
+    applyDisplaySettings();
+    renderCurrencySettings();
+    syncSelectors();
+    syncCanvasSize();
+    markInteraction();
+    setSignalLevel(4, 'Сеть в норме');
+    updateConverter({ includeHistory: true });
+    restartAutoRefresh();
+
+    const savedPinned = localStorage.getItem(PIN_KEY) === '1';
+    setPinnedState(savedPinned, false);
+    window.widgetWindow?.getPinned?.()
+      ?.then((actualPinned) => {
+        pinned = Boolean(actualPinned);
+        syncPinUi();
+      })
+      ?.catch(() => {});
+  </script>
+</body>
+</html>
+
+
