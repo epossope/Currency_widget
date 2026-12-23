@@ -1,37 +1,25 @@
-# Currency Widget Desktop
+# Настольный режим Currency Widget
 
-Frameless widget mode is enabled:
-- Transparent app background.
-- No standard OS window frame.
-- Floating translucent buttons (minimize and close) shown on hover.
-- Floating `📌` button to pin above all windows.
-- Floating `🔅` panel for brightness and opacity.
-- Window resize support (wider/narrower).
+- Прозрачное окно без рамки Windows.
+- Кнопки сворачивания и закрытия при наведении.
+- Закрепление поверх остальных окон (📌).
+- Панель настройки яркости и прозрачности.
+- Изменяемый размер окна.
 
-## Run as app (without browser)
+## Запуск
 
 ```powershell
-npm install
+npm ci
 npm start
 ```
 
-## Build Windows installer (.exe) with desktop shortcut
+## Сборка установщика и portable
 
 ```powershell
 npm run dist
-```
-
-The installer will be created in `dist/`.
-During installation, a desktop shortcut is created automatically.
-
-## Build portable EXE (without installation)
-
-```powershell
 npm run dist:portable
 ```
 
-## Create desktop shortcut for portable build
+Результаты появляются в `dist/`. Установщик создаёт ярлык на рабочем столе. Для portable-версии локальный ярлык можно создать командой `npm run shortcut`.
 
-```powershell
-npm run shortcut
-```
+[Обзор проекта](README.md).
